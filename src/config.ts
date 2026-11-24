@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { z } from 'zod';
+import { parseExtraWallets } from './wallets.ts';
 
 const bool = (def: boolean) =>
   z
@@ -43,6 +44,10 @@ const schema = z
       .string({ error: 'TARGET_PROXY_WALLET is missing in .env' })
       .trim()
       .regex(/^0x[0-9a-fA-F]{40}$/, 'TARGET_PROXY_WALLET must be a 0x... wallet address (42 characters)'),
+    // Short name for the main wallet in messages (optional).
+    TARGET_NAME: z.string().optional().transform((v) => (v ?? '').trim()),
+    // More wallets to copy: name:address:cutoffs:scale separated by ";" (see src/wallets.ts). Empty = only the main wallet.
+    EXTRA_WALLETS: z.string().optional().transform((v) => (v ?? '').trim()),
     DRY_RUN: bool(true),
     POLYMARKET_KEY_ID: z.string().trim().optional().transform((v) => v || undefined),
     POLYMARKET_SECRET_KEY: z.string().trim().optional().transform((v) => v || undefined),
@@ -99,6 +104,7 @@ const schema = z
       if (m.length !== t.length + 1) ctx.addIssue({ code: 'custom', message: `TIER_MULTIPLIERS needs ${t.length + 1} numbers (one more than TIER_THRESHOLDS_USD)` });
       if (m.some((x) => x <= 0)) ctx.addIssue({ code: 'custom', message: 'TIER_MULTIPLIERS must be above 0' });
     }
+    for (const e of parseExtraWallets(c.EXTRA_WALLETS, c.TIER_MULTIPLIERS).errors) ctx.addIssue({ code: 'custom', message: e });
     if (c.PCT_PER_TRADE <= 0 || c.PCT_PER_TRADE > 1) ctx.addIssue({ code: 'custom', message: 'PCT_PER_TRADE must be between 0 and 1 (0.05 = 5%)' });
     if (c.MIN_ORDER_USD > c.MAX_ORDER_USD) ctx.addIssue({ code: 'custom', message: 'MIN_ORDER_USD is bigger than MAX_ORDER_USD' });
     if (c.MAX_SLIPPAGE_CENTS < 0 || c.MAX_SLIPPAGE_CENTS >= 1) ctx.addIssue({ code: 'custom', message: 'MAX_SLIPPAGE_CENTS is in dollars, e.g. 0.03' });

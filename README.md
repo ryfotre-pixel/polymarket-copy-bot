@@ -85,9 +85,11 @@ is optimistic, and the sample of 2× bets is small.
 
 ## Monitoring
 
-- **Dashboard** (`localhost:4321`): bankroll, open bets, settled results, and a flat-vs-tiered comparison.
-- **Phone alerts** through [ntfy](https://ntfy.sh): every bet, every result, and an urgent alert if the
-  live bot stops checking in.
+- **Dashboard** (`localhost:4321`): bankroll, open bets, settled results, and a "wallet race" that
+  compares the copied wallets head to head (profit over time, return per $1 bet, copy cost, recent form).
+- **Phone alerts** through [ntfy](https://ntfy.sh): every bet and result (tagged by wallet), an urgent
+  alert if the live bot stops or crashes, alerts for errors, failed sells, and the account balance
+  drifting from the bot's own records, plus a recap every night at 10 PM.
 - **Safety rules**: per-game and per-order caps, a slippage limit, an optional loss limit, and an
   automatic stop if fills average more than 2.5 cents worse than the trader's price.
 
@@ -105,6 +107,7 @@ src/
   limits.ts      caps, loss limit, slippage stop
   executor.ts    dry-run or live IOC orders
   state.ts       positions, results, and trades already handled
+  wallets.ts     several copied wallets, each with its own sizing and leagues
   notify.ts      phone alerts
   index.ts       main loop
 tools/           dashboard, backfill, key check, reconciliation
@@ -133,6 +136,8 @@ Put API keys only in `.env`, which is never committed. Live trading starts only 
 | Setting | What it does |
 |---|---|
 | `TARGET_PROXY_WALLET` | The wallet to copy (from its polymarket.com profile URL). |
+| `TARGET_NAME` | Short name for that wallet in messages and on the dashboard. |
+| `EXTRA_WALLETS` | More wallets to copy, separated by `;`, each `name:address:cutoffs:scale:leagues`. Cutoffs `flat` or e.g. `1500,3000`; scale `1` = same bet size as the main wallet; leagues e.g. `nba`. One bet per game across all wallets. |
 | `DRY_RUN` | `true` (default) never trades; `false` places real orders. |
 | `USER_BANKROLL_USD` | Starting bankroll. |
 | `ADDED_FUNDS_USD` | Money added (+) or withdrawn (−) later. Used for sizing, never counted as profit. |

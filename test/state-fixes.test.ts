@@ -86,3 +86,20 @@ test('bets on a "-more-markets" page are treated as part of the game', async () 
   const h = withEventSlug({ slug: 'epl-sun-che-2026-11-08-first-half-total-1pt5', event_slug: 'epl-sun-che-2026-11-08-more-markets', title: 'x', outcome: 'Over' });
   assert.equal(classifyIntlTrade(h).kind, 'unsupported');
 });
+
+test('a locked state file never makes save() throw (it retries, then keeps state in memory)', () => {
+  const s = freshStore();
+  const orig = StateStore.rename;
+  let calls = 0;
+  try {
+    // Locked twice, then free: saved on the third try, no throw.
+    StateStore.rename = (a, b) => { calls++; if (calls <= 2) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); orig(a, b); };
+    assert.doesNotThrow(() => s.addBuy(pos('LONG', 8.82, 4.5)));
+    assert.equal(calls, 3);
+    // Locked the whole time: still no throw, and the buy is still recorded in memory.
+    StateStore.rename = () => { throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); };
+    assert.doesNotThrow(() => s.markSeen('tx-1'));
+    assert.equal(s.hasSeen('tx-1'), true);
+    assert.equal(s.openExposureUsd(), 4.5);
+  } finally { StateStore.rename = orig; }
+});

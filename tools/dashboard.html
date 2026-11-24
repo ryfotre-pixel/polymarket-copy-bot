@@ -99,6 +99,28 @@ html, body { margin: 0; background: var(--bg); color: var(--text-primary); font:
 .sw.line { height: 2px; width: 14px; border-radius: 1px; }
 .sw.dash { height: 0; width: 14px; border-top: 2px dashed; border-radius: 0; }
 
+/* wallet race */
+.race-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 2px 0 8px; }
+.race-head .big { font: 600 22px "JetBrains Mono", monospace; letter-spacing: -.01em; color: var(--text-primary); }
+.race-head .why { color: var(--text-muted); font-size: 12px; }
+.tape td, .tape th { padding: 8px 6px; }
+.tape td.r { white-space: nowrap; }
+.tape th { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--text-secondary); }
+.tape td:first-child { color: var(--text-secondary); }
+.tape .lead { display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 6px solid currentColor; margin-right: 5px; vertical-align: 2px; }
+.wdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.form { margin-top: 14px; display: grid; gap: 10px; }
+.form-row .nm { font-size: 12px; color: var(--text-secondary); margin-bottom: 5px; display: flex; justify-content: space-between; }
+.form-row .sqs { display: flex; gap: 3px; flex-wrap: wrap; }
+.sq { width: 14px; height: 14px; border-radius: 4px; box-sizing: border-box; display: inline-block; }
+.sq.won { background: var(--c); }
+.sq.lost { border: 2px solid var(--c); background: transparent; }
+.sq.open { border: 1.5px dashed var(--text-muted); background: transparent; }
+.sq.none { background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line); }
+.form-key { display: flex; gap: 12px; font-size: 11px; color: var(--text-muted); margin-top: 8px; flex-wrap: wrap; }
+.form-key span { display: inline-flex; align-items: center; gap: 5px; }
+.form-key .sq { width: 10px; height: 10px; border-radius: 3px; --c: var(--text-secondary); }
+
 /* stop rules */
 .rule { padding: 12px 0; border-top: 1px solid var(--line); }
 .rule:first-of-type { border-top: 0; padding-top: 4px; }
@@ -169,17 +191,24 @@ tr:hover td { background: var(--card-2); }
 
   <section class="grid main">
     <div class="card">
-      <h2>Flat vs sized bets</h2>
-      <div class="sub" id="cmpSub">The live bot bets a flat 5%. The sized dry-run bot bets ½×, 1× or 2× depending on how much chongchong37 puts on each bet.</div>
-      <div class="legend" id="cmpLegend"></div>
-      <svg class="chart" id="cmpChart" style="height:240px" role="img" aria-label="Bankroll of the flat and sized bots over time"></svg>
-      <div class="empty" id="cmpEmpty" hidden style="inset:96px 16px 16px">Waiting for finished games.<br>Both lines start moving when copied games settle.</div>
+      <div class="card-head" style="margin-bottom:0">
+        <div><h2>Wallet race</h2><div class="sub" id="raceSub">Profit from each wallet the live bot copies.</div></div>
+        <div class="seg" role="group" aria-label="Race period" id="raceSeg">
+          <button data-range="h2h" aria-pressed="true">Head to head</button>
+          <button data-range="all" aria-pressed="false">All time</button>
+        </div>
+      </div>
+      <div class="race-head" id="raceHead"></div>
+      <div class="legend" id="raceLegend"></div>
+      <svg class="chart" id="raceChart" style="height:300px" role="img" aria-label="Profit or loss from each copied wallet over time"></svg>
+      <div class="empty" id="raceEmpty" hidden style="inset:150px 16px 16px"></div>
     </div>
     <div class="card">
-      <h2>Does bigger mean better?</h2>
-      <div class="sub" id="tierSub">Sized bot results by how much chongchong37 bet. The idea only holds up if the top tier keeps winning more often.</div>
-      <div id="cmpStats"></div>
-      <div class="scroll" style="max-height:none;margin-top:6px"><table><thead><tr><th>Whale's total</th><th class="r">Bets</th><th class="r">Won</th><th class="r">P&amp;L</th></tr></thead><tbody id="tierRows"></tbody></table></div>
+      <h2>Tale of the tape</h2>
+      <div class="sub" id="tapeSub">Same period as the race.</div>
+      <table class="tape"><thead><tr><th></th><th class="r" id="tapeH0"></th><th class="r" id="tapeH1"></th></tr></thead><tbody id="tapeRows"></tbody></table>
+      <div class="form" id="raceForm"></div>
+      <div class="form-key"><span><i class="sq won"></i>won</span><span><i class="sq lost"></i>lost</span><span><i class="sq open"></i>still open</span><span>newest on the right</span></div>
     </div>
   </section>
 
@@ -274,46 +303,124 @@ function betLabel(b) {
 const TIER_NAMES = ['½× bet', '1× bet', '2× bet'];
 const tierNote = (b) => b.tier == null ? '' : ` <span class="meta">· ${TIER_NAMES[b.tier] ?? 'tier ' + b.tier}${b.topUps ? `, ${b.topUps} top-up${b.topUps > 1 ? 's' : ''}` : ''}</span>`;
 
-/* ---------- flat vs sized ---------- */
-let cmp = null;
-function renderCompare() {
-  if (!cmp) return;
-  const svg = $('cmpChart'); svg.innerHTML = '';
-  const W = svg.clientWidth || 800, H = svg.clientHeight || 240, m = { l: 52, r: 96, t: 12, b: 26 };
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  const colors = { live: css('--series-1'), sized: css('--series-2') };
-  $('cmpLegend').innerHTML = cmp.series.map((s) => `<span><i class="sw line" style="background:${colors[s.key]}"></i>${esc(s.label)} · ${s.bets} bets · ${money(s.pnl, true)}</span>`).join('');
-  const all = cmp.series.flatMap((s) => s.equity);
-  $('cmpEmpty').hidden = cmp.series.some((s) => s.equity.length > 1);
-  const t0 = Math.min(...all.map((p) => Date.parse(p.at))), t1 = Math.max(Date.now(), ...all.map((p) => Date.parse(p.at) + 1));
-  let lo = Math.min(...all.map((p) => p.bankroll)), hi = Math.max(...all.map((p) => p.bankroll)); const pad = Math.max(4, (hi - lo) * 0.12); lo -= pad; hi += pad;
-  const x = (t) => m.l + (t - t0) / (t1 - t0 || 1) * (W - m.l - m.r), y = (v) => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
-  for (const v of niceTicks(lo, hi, 4)) { svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), class: 'gridline' })); const t = svgEl('text', { x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end' }); t.textContent = `$${v}`; svg.append(t); }
-  const labels = [];
-  for (const s of cmp.series) {
-    const pts = s.equity.length ? s.equity : [{ at: new Date(t0).toISOString(), bankroll: s.start }];
-    let d = `M${x(Math.max(t0, Date.parse(pts[0].at)))},${y(pts[0].bankroll)}`;
-    for (let i = 1; i < pts.length; i++) d += ` H${x(Date.parse(pts[i].at))} V${y(pts[i].bankroll)}`;
-    d += ` H${x(t1)}`;
-    svg.append(svgEl('path', { d, fill: 'none', stroke: colors[s.key], 'stroke-width': 2, 'stroke-linejoin': 'round' }));
-    const last = pts.at(-1).bankroll;
-    svg.append(svgEl('circle', { cx: x(t1), cy: y(last), r: 4.5, fill: colors[s.key], stroke: css('--card'), 'stroke-width': 2 }));
-    labels.push({ y: y(last), text: `${s.key === 'live' ? 'Flat' : 'Sized'} ${money(last)}` });
+/* ---------- wallet race ---------- */
+let race = null;
+const WCOL = ['--series-1', '--series-2'];
+const perDollar = (v) => v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(0)}¢`;
+function raceRange() { const r = store.get('raceRange') ?? 'h2h'; return race?.raceStart ? r : 'all'; }
+function raceStats(w, start) {
+  const bets = w.bets.filter((b) => !start || b.at >= start);
+  const done = bets.filter((b) => b.status !== 'open').sort((a, b) => (a.settledAt ?? a.at).localeCompare(b.settledAt ?? b.at));
+  const won = done.filter((b) => b.status === 'won').length, lost = done.filter((b) => b.status === 'lost').length;
+  const staked = done.reduce((a, b) => a + b.cost, 0), pnl = done.reduce((a, b) => a + (b.pnl ?? 0), 0);
+  const slips = bets.filter((b) => b.slip != null);
+  return { bets, done, won, lost, open: bets.length - done.length, pnl, staked, roi: staked ? pnl / staked : null,
+    winRate: done.length ? won / done.length : null, avgBet: bets.length ? bets.reduce((a, b) => a + b.cost, 0) / bets.length : null,
+    slip: slips.length ? slips.reduce((a, b) => a + b.slip, 0) / slips.length : null, last: bets.at(-1)?.at ?? null };
+}
+function renderRace() {
+  if (!race?.wallets?.length) return;
+  const range = raceRange();
+  for (const b of $('raceSeg').children) { b.setAttribute('aria-pressed', String(b.dataset.range === range)); b.disabled = b.dataset.range === 'h2h' && !race.raceStart; }
+  const start = range === 'h2h' ? race.raceStart : null;
+  const ws = race.wallets.slice(0, 2).map((w, i) => ({ ...w, col: css(WCOL[i]), colVar: `var(${WCOL[i]})`, st: raceStats(w, start) }));
+  const newbie = ws.find((w) => !w.primary);
+  $('raceSub').textContent = range === 'h2h'
+    ? `Only bets placed since ${newbie?.name ?? 'the new wallet'} joined (${when(race.raceStart)}), so both start at $0.${newbie && newbie.scale !== 1 ? ` ${newbie.name} bets at ${newbie.scale}× size, so judge it on return per $1 bet.` : ''}`
+    : 'Every live bet from each wallet since the bot started copying it.';
+
+  // headline: return per $1 bet is the fair comparison when bet sizes differ
+  const ready = ws.filter((w) => w.st.done.length);
+  let head;
+  if (ready.length < ws.length) {
+    const waiting = ws.filter((w) => !w.st.done.length).map((w) => w.name).join(' and ');
+    head = `<span class="big">Waiting on ${esc(waiting)}</span><span class="why">The race starts when ${esc(waiting)} ${ws.filter((w) => !w.st.done.length).length > 1 ? 'each finish' : 'finishes'} a bet.</span>`;
+  } else {
+    const [a, b] = [...ws].sort((x, y) => (y.st.roi ?? -9) - (x.st.roi ?? -9));
+    const tiny = Math.min(...ws.map((w) => w.st.done.length)) < 10;
+    head = a.st.roi === b.st.roi
+      ? `<span class="big">Dead even</span>`
+      : `<span class="big"><i class="wdot" style="background:${a.colVar}"></i>${esc(a.name)} leads</span><span class="why">per $1 bet: ${esc(a.name)} ${perDollar(a.st.roi)} vs ${esc(b.name)} ${perDollar(b.st.roi)}${tiny ? ' · too early to call (under 10 finished bets)' : ''}</span>`;
   }
-  labels.sort((a, b) => a.y - b.y); if (labels.length === 2 && labels[1].y - labels[0].y < 14) { labels[0].y -= 7; labels[1].y += 7; }
+  $('raceHead').innerHTML = head;
+  $('raceLegend').innerHTML = ws.map((w) => `<span><i class="sw line" style="background:${w.colVar}"></i>${esc(w.name)} · ${w.st.won}-${w.st.lost} · ${money(w.st.pnl, true)}</span>`).join('');
+
+  // chart: cumulative profit in dollars, one step per finished bet
+  const svg = $('raceChart'); svg.innerHTML = '';
+  const W = svg.clientWidth || 800, H = svg.clientHeight || 300, m = { l: 52, r: 116, t: 14, b: 26 };
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const series = ws.map((w) => {
+    let c = 0; const pts = w.st.done.map((b) => ({ t: Date.parse(b.settledAt ?? b.at), v: (c += b.pnl ?? 0), b }));
+    return { w, pts };
+  });
+  const any = series.some((s) => s.pts.length);
+  const firstBet = Math.min(...ws.map((w) => (w.st.bets[0] ? Date.parse(w.st.bets[0].at) : Infinity)));
+  const t0 = start ? Date.parse(start) : (isFinite(firstBet) ? firstBet : Date.now() - 864e5), t1 = Math.max(Date.now(), t0 + 36e5);
+  const vals = series.flatMap((s) => s.pts.map((p) => p.v)).concat(0);
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max(2, (hi - lo) * 0.15); lo -= pad; hi += pad;
+  const x = (t) => m.l + (t - t0) / (t1 - t0) * (W - m.l - m.r), y = (v) => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+  for (const v of niceTicks(lo, hi, 4)) {
+    svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), class: 'gridline' }));
+    const t = svgEl('text', { x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end' }); t.textContent = `${v < 0 ? '−' : v > 0 ? '+' : ''}$${Math.abs(v)}`; svg.append(t);
+  }
+  svg.append(svgEl('line', { x1: m.l, x2: W - m.r, y1: y(0), y2: y(0), stroke: css('--text-muted'), 'stroke-width': 1, 'stroke-dasharray': '3 3' }));
+  for (const [i, tt] of [t0, (t0 + t1) / 2, t1].entries()) { const t = svgEl('text', { x: x(tt), y: H - 6, 'text-anchor': ['start', 'middle', 'end'][i] }); t.textContent = new Date(tt).toLocaleDateString([], { month: 'short', day: 'numeric' }); svg.append(t); }
+  const labels = [];
+  for (const s of series) {
+    const s0 = Math.max(t0, s.w.joined ? Date.parse(s.w.joined) : t0); // a wallet's line starts when the bot began copying it
+    if (s0 > t0) svg.append(svgEl('circle', { cx: x(s0), cy: y(0), r: 3, fill: s.w.col }));
+    let d = `M${x(s0)},${y(0)}`;
+    for (const p of s.pts) d += ` H${x(p.t)} V${y(p.v)}`;
+    d += ` H${x(t1)}`;
+    svg.append(svgEl('path', { d, fill: 'none', stroke: s.w.col, 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+    for (const p of s.pts) svg.append(svgEl('circle', { cx: x(p.t), cy: y(p.v), r: 2.5, fill: s.w.col }));
+    const last = s.pts.at(-1)?.v ?? 0;
+    svg.append(svgEl('circle', { cx: x(t1), cy: y(last), r: 4.5, fill: s.w.col, stroke: css('--card'), 'stroke-width': 2 }));
+    labels.push({ y: y(last), text: `${s.w.name} ${money(last, true)}` });
+  }
+  labels.sort((a, b) => a.y - b.y); if (labels.length === 2 && labels[1].y - labels[0].y < 15) { const mid = (labels[0].y + labels[1].y) / 2; labels[0].y = mid - 8; labels[1].y = mid + 8; }
   for (const l of labels) { const t = svgEl('text', { x: x(t1) + 10, y: l.y + 4 }); t.textContent = l.text; t.style.fill = css('--text-primary'); svg.append(t); }
-  const sh = cmp.shared;
-  $('cmpStats').innerHTML = `<div class="rule" style="padding-top:0"><div class="rule-head"><span class="rule-name">Same games, different sizes</span></div><div class="small" style="margin-top:4px">${sh.games ? `On the <span class="num">${sh.games}</span> finished games both bots bet: flat <span class="num">${money(sh.flatPnl, true)}</span>, sized <span class="num">${money(sh.sizedPnl, true)}</span>.` : 'No finished games that both bots bet yet.'} ${cmp.sizedIsLive ? 'The live sized bot uses real fills; the flat bot simulates them.' : 'Both bots simulate their fills.'}</div></div>`;
-  const th = cmp.thresholds ?? [3000, 8000];
-  const k$ = (v) => (v >= 1000 ? `${v / 1000}k` : `${v}`);
-  const names = [`Under ${k$(th[0])} (½×)`, `${k$(th[0])}–${k$(th[1])} (1×)`, `Over ${k$(th[1])} (2×)`];
-  $('cmpSub').textContent = `The flat dry-run bot bets a flat 5%. The ${cmp.sizedIsLive ? 'live' : 'sized dry-run'} bot bets ½×, 1× or 2× depending on how much ${cmp.whaleName} puts on each bet.`;
-  $('tierSub').textContent = `Sized bot results by how much ${cmp.whaleName} bet. The idea only holds up if the top tier keeps winning more often.`;
-  $('tierRows').innerHTML = (cmp.tierStats ?? [0, 1, 2].map((k) => ({ tier: k, bets: 0, won: 0, lost: 0, open: 0, pnl: 0 }))).map((t) => {
-    const done = t.won + t.lost;
-    return `<tr><td>${names[t.tier]}</td><td class="r num">${t.bets}${t.open ? ` <span class="meta">(${t.open} open)</span>` : ''}</td><td class="r num">${done ? `${t.won}/${done} · ${pct(t.won / done)}` : '–'}</td><td class="r num">${done ? money(t.pnl, true) : '–'}</td></tr>`;
+  // hover: crosshair + where each wallet stood at that moment
+  const cross = svgEl('line', { y1: m.t, y2: H - m.b, stroke: css('--text-muted'), 'stroke-width': 1, opacity: 0 }); svg.append(cross);
+  const hit = svgEl('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: 'transparent' }); svg.append(hit);
+  hit.addEventListener('mousemove', (e) => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * (W / r.width), t = t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0);
+    cross.setAttribute('x1', px); cross.setAttribute('x2', px); cross.setAttribute('opacity', .6);
+    const rows = series.map((s) => { if (s.w.joined && t < Date.parse(s.w.joined)) return `<i class="wdot" style="background:${s.w.colVar}"></i><b>${esc(s.w.name)}</b> <span class="k">not copied yet (joined ${when(s.w.joined)})</span>`; const done = s.pts.filter((p) => p.t <= t), lastP = done.at(-1); return `<i class="wdot" style="background:${s.w.colVar}"></i><b>${esc(s.w.name)}</b> ${money(lastP?.v ?? 0, true)} <span class="k">after ${done.length} bet${done.length === 1 ? '' : 's'}</span>${lastP ? `<br><span class="k">last: ${esc(betLabel(lastP.b))} · ${lastP.b.status === 'won' ? 'won' : 'lost'} ${money(Math.abs(lastP.b.pnl))}</span>` : ''}`; });
+    showTip(`<span class="k">${when(new Date(t).toISOString())}</span><br><br>${rows.join('<br><br>')}`, e.clientX, e.clientY);
+  });
+  hit.addEventListener('mouseleave', () => { cross.setAttribute('opacity', 0); hideTip(); });
+  $('raceEmpty').hidden = any;
+  $('raceEmpty').innerHTML = `No finished bets ${range === 'h2h' ? 'since ' + esc(newbie?.name ?? 'the new wallet') + ' joined' : ''} yet.<br>Lines move as games settle.`;
+
+  // tale of the tape
+  $('tapeH0').innerHTML = `<i class="wdot" style="background:${ws[0].colVar}"></i>${esc(ws[0].name)}`;
+  $('tapeH1').innerHTML = ws[1] ? `<i class="wdot" style="background:${ws[1].colVar}"></i>${esc(ws[1].name)}` : '';
+  const both = ws.every((w) => w.st.done.length);
+  const cell = (w, v, txt, k, better) => {
+    const other = ws.find((o) => o !== w);
+    const lead = both && better && other && v != null && other.st[k] != null && (better === 'hi' ? v > other.st[k] : v < other.st[k]);
+    return `<td class="r num">${lead ? `<i class="lead" style="color:${w.colVar}" title="leads"></i>` : ''}${txt}</td>`;
+  };
+  const row = (name, k, fmt, better) => `<tr><td>${name}</td>${ws.map((w) => cell(w, w.st[k], fmt(w.st[k], w), k, better)).join('')}</tr>`;
+  $('tapeRows').innerHTML = [
+    row('Bets', 'bets', (v, w) => `${v.length}${w.st.open ? ` <span class="meta">· ${w.st.open} open</span>` : ''}`),
+    row('Record', 'won', (v, w) => `${w.st.won}-${w.st.lost}`),
+    row('Win rate', 'winRate', (v) => pct(v), 'hi'),
+    row('Profit / loss', 'pnl', (v) => money(v, true), 'hi'),
+    row('Per $1 bet', 'roi', (v) => perDollar(v), 'hi'),
+    row('Average bet', 'avgBet', (v) => money(v)),
+    row('Copy cost', 'slip', (v) => cents(v), 'lo'),
+    row('Last bet', 'last', (v) => ago(v)),
+  ].join('');
+  $('tapeSub').textContent = range === 'h2h' ? 'Since the head to head started. ▲ marks the leader.' : 'All time. ▲ marks the leader.';
+  $('raceForm').innerHTML = ws.map((w) => {
+    const recent = w.st.bets.slice(-16);
+    const sqs = recent.map((b) => `<i class="sq ${b.status === 'open' ? 'open' : b.status === 'won' ? 'won' : 'lost'}" style="--c:${w.colVar}" title="${esc(betLabel(b))} · ${b.status === 'open' ? 'open' : (b.status === 'won' ? 'won ' : 'lost ') + money(Math.abs(b.pnl))}"></i>`).join('');
+    return `<div class="form-row"><div class="nm"><span><i class="wdot" style="background:${w.colVar}"></i>${esc(w.name)} · recent form</span><span class="meta">${recent.length ? `last ${recent.length}` : ''}</span></div><div class="sqs">${sqs || '<i class="sq none"></i><span class="meta" style="font-size:11px;margin-left:6px">no bets yet</span>'}</div></div>`;
   }).join('');
 }
+$('raceSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { store.set('raceRange', b.dataset.range); renderRace(); } });
 
 /* ---------- KPIs ---------- */
 function renderKpis(d) {
@@ -322,7 +429,9 @@ function renderKpis(d) {
   $('kBankNote').textContent = `started at ${money(d.startBankroll)}` + (d.buyingPower ? ` · account buying power ${money(d.buyingPower.buyingPower)}` : '');
   const r = d.results;
   $('kRec').textContent = `${r.wins}–${r.losses}`;
-  $('kRecNote').textContent = r.settled ? `${pct(r.wins / r.settled)} won · ${r.settled} finished` : 'no finished games yet';
+  $('kRecNote').textContent = d.byWallet?.length > 1
+    ? d.byWallet.map((w) => `${w.name} ${w.won}-${w.lost} ${money(w.pnl, true)}`).join(' · ')
+    : r.settled ? `${pct(r.wins / r.settled)} won · ${r.settled} finished` : 'no finished games yet';
   $('kPnl').textContent = money(pnl, true);
   const staked = d.bets.filter((b) => b.status !== 'open').reduce((a, b) => a + b.cost, 0);
   $('kPnlNote').textContent = staked ? `${(pnl / staked * 100).toFixed(1)}% return on ${money(staked)} bet` : 'from finished games';
@@ -466,7 +575,7 @@ function renderBetTable(d) {
   const open = d.bets.filter((b) => b.status === 'open').length;
   $('betsSub').textContent = `${d.bets.length} copied · ${open} open`;
   const tag = (b) => b.status === 'open' ? `<span class="tag"><i style="background:var(--neutral)"></i>Open</span>` : `<span class="tag"><i style="background:${b.status === 'won' ? 'var(--series-1)' : 'var(--neg)'}"></i>${b.status === 'won' ? 'Won' : 'Lost'} ${money(Math.abs(b.pnl))}</span>`;
-  $('betRows').innerHTML = rows.length ? rows.map((b) => `<tr><td class="meta">${when(b.at)}</td><td>${esc(betLabel(b))}${tierNote(b)}${b.backfilled ? ' <span class="meta" title="Bot was off; added afterwards at the whale price + 1 tick">(backfilled)</span>' : b.simulated ? ' <span class="meta">(sim)</span>' : ''}</td><td class="r num">${(b.price * 100).toFixed(1)}c</td><td class="r num">${cents(b.slip)}</td><td class="r num">${money(b.whaleUsd)}</td><td class="r num">${money(b.cost)}</td><td class="r">${tag(b)}</td></tr>`).join('') : `<tr><td colspan="7" class="meta" style="padding:18px 6px">No ${betFilter === 'all' ? '' : betFilter + ' '}bets yet.</td></tr>`;
+  $('betRows').innerHTML = rows.length ? rows.map((b) => `<tr><td class="meta">${when(b.at)}</td><td>${esc(betLabel(b))}${tierNote(b)}${multi && b.wallet ? ` <span class="meta">· ${esc(b.wallet)}</span>` : ''}${b.backfilled ? ' <span class="meta" title="Bot was off; added afterwards at the whale price + 1 tick">(backfilled)</span>' : b.simulated ? ' <span class="meta">(sim)</span>' : ''}</td><td class="r num">${(b.price * 100).toFixed(1)}c</td><td class="r num">${cents(b.slip)}</td><td class="r num">${money(b.whaleUsd)}</td><td class="r num">${money(b.cost)}</td><td class="r">${tag(b)}</td></tr>`).join('') : `<tr><td colspan="7" class="meta" style="padding:18px 6px">No ${betFilter === 'all' ? '' : betFilter + ' '}bets yet.</td></tr>`;
 }
 
 /* ---------- feed ---------- */
@@ -475,7 +584,7 @@ function renderFeed(d) {
   const keep = (f) => feedFilter === 'all' || (feedFilter === 'bets' && /buy|sell/.test(f.event)) || (feedFilter === 'settled' && f.event === 'settled') || (feedFilter === 'skips' && f.event.startsWith('skip'));
   const items = d.feed.filter(keep).slice(0, 120).map((f) => {
     let ic = '·', what = '', why = '';
-    if (f.event === 'buy' || f.event === 'dry_buy') { ic = '↗'; what = `${f.event === 'buy' ? 'Bought' : 'Would buy'} ${f.qty ?? ''} × ${esc(f.team ?? '')} at ${f.price ? (f.price * 100).toFixed(1) + 'c' : '?'}`; why = `${esc(f.title ?? '')} · whale ${money(f.whaleUsd)} at ${(+f.whalePrice * 100).toFixed(1)}c${f.backfilled ? ' · backfilled' : ''}`; }
+    if (f.event === 'buy' || f.event === 'dry_buy') { ic = '↗'; what = `${f.event === 'buy' ? 'Bought' : 'Would buy'} ${f.qty ?? ''} × ${esc(f.team ?? '')} at ${f.price ? (f.price * 100).toFixed(1) + 'c' : '?'}`; why = `${multi && f.wallet ? esc(f.wallet) + ' · ' : ''}${esc(f.title ?? '')} · whale ${money(f.whaleUsd)} at ${(+f.whalePrice * 100).toFixed(1)}c${f.backfilled ? ' · backfilled' : ''}`; }
     else if (f.event === 'settled') { const b = bySlug.get(f.usSlug); ic = f.pnl >= 0 ? '✓' : '✗'; what = `${f.pnl >= 0 ? 'Won' : 'Lost'} ${money(Math.abs(f.pnl))}`; why = b ? esc(betLabel(b)) : esc(f.usSlug); }
     else if (f.event === 'halted') { ic = '⛔'; what = 'Stopped opening new bets'; why = esc(f.reason); }
     else if (f.event === 'error') { ic = '!'; what = 'Error'; why = esc(f.message); }
@@ -487,11 +596,12 @@ function renderFeed(d) {
   $('feed').innerHTML = items.join('') || `<div class="meta" style="padding:12px 0">Nothing here yet. The bot is waiting for ${d.whaleName} to bet.</div>`;
 }
 
-function render() { if (!data) return; renderCompare(); renderStatus(data); renderKpis(data); renderEquity(data); renderBets(data); renderRules(data); renderSkips(data); renderBetTable(data); renderFeed(data); $('updated').textContent = `Updated ${new Date().toLocaleTimeString()}.`; }
+let multi = false; // live bot copies more than one wallet: tag bets with the wallet they came from
+function render() { if (!data) return; multi = (data.byWallet?.length ?? 0) > 1; renderRace(); renderStatus(data); renderKpis(data); renderEquity(data); renderBets(data); renderRules(data); renderSkips(data); renderBetTable(data); renderFeed(data); $('updated').textContent = `Updated ${new Date().toLocaleTimeString()}.`; }
 async function load() {
   try {
-    const [r, c] = await Promise.all([fetch(`/api/data?src=${encodeURIComponent(source)}`, { cache: 'no-store' }), fetch(`/api/compare?pair=${source === 'live' ? 'live' : 'w9674'}`, { cache: 'no-store' })]);
-    data = await r.json(); cmp = await c.json(); render();
+    const [r, c] = await Promise.all([fetch(`/api/data?src=${encodeURIComponent(source)}`, { cache: 'no-store' }), fetch('/api/wallets', { cache: 'no-store' })]);
+    data = await r.json(); race = await c.json(); render();
   }
   catch (e) { $('statusText').textContent = 'Dashboard server not reachable'; $('statusDot').className = 'dot off'; }
 }

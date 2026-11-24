@@ -15,6 +15,7 @@ export interface CopiedPosition {
   minQty: number; // market's minimumTradeQty
   openedAt: string;
   tier?: number; // whale_tier sizing: the tier this position has been sized to
+  wallet?: string; // address of the copied wallet that opened it (none = the main wallet, from before multi-wallet)
   label?: string; // human description for messages, e.g. "Canadiens · Canadiens vs. Bruins"
 }
 
@@ -122,8 +123,9 @@ export class StateStore {
     return Object.values(this.state.positions).reduce((s, p) => (gameOf(p.usSlug) === game ? s + p.costUsd : s), 0);
   }
 
-  findByWhaleToken(tokenId: string): CopiedPosition | undefined {
-    return Object.values(this.state.positions).find((p) => p.whaleTokenId === tokenId);
+  /** Our position copying this outcome token. With `isMine`, only one opened by that wallet (each wallet tops up and exits only its own bets). */
+  findByWhaleToken(tokenId: string, isMine: (p: CopiedPosition) => boolean = () => true): CopiedPosition | undefined {
+    return Object.values(this.state.positions).find((p) => p.whaleTokenId === tokenId && isMine(p));
   }
 
   addBuy(p: Omit<CopiedPosition, 'openedAt'>): void {
@@ -177,12 +179,36 @@ export class StateStore {
     return { pnl, payout, position: cur };
   }
 
-  /** Write to a temp file then rename, so a crash mid-write can't corrupt the state. */
+  /** Swappable in tests to simulate Windows briefly locking the file. */
+  static rename: (from: string, to: string) => void = renameSync;
+  /** Called when a save still fails after retrying (the bot turns this into a phone alert). */
+  static onSaveFailed: (message: string) => void = () => {};
+
+  /**
+   * Write to a temp file then rename, so a crash mid-write can't corrupt the state.
+   *
+   * Never throws. On Windows, antivirus or the search indexer can lock state.json for a moment (EPERM/EBUSY).
+   * A throw here used to happen AFTER an order had filled, so the trade was retried and bought twice
+   * (Rutgers-Houston, 2026-11-17). Now it retries for about a second, and if the file is still locked it
+   * keeps the up-to-date state in memory; the next save writes it.
+   */
   save(): void {
-    mkdirSync(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.state, null, 1));
-    renameSync(tmp, this.file);
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      try {
+        mkdirSync(dirname(this.file), { recursive: true });
+        writeFileSync(tmp, JSON.stringify(this.state, null, 1));
+        StateStore.rename(tmp, this.file);
+        if (attempt > 0) console.warn(`[state] saved after ${attempt + 1} tries (file was briefly locked)`);
+        return;
+      } catch (e) {
+        lastErr = e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); // short pause, then try again
+      }
+    }
+    console.warn(`[state] could not save ${this.file} (${(lastErr as Error).message}); keeping it in memory and trying again on the next save`);
+    StateStore.onSaveFailed((lastErr as Error).message);
   }
 }
 
