@@ -79,7 +79,7 @@ is optimistic, and the sample of 2× bets is small.
 - **Dry-run mode** is the default. The bot does everything except place the order, so strategies can be
   compared side by side on the same live trades. Live trading needs an explicit setting change.
 - **Paper bots** (flat vs. tiered, and a second wallet) run next to the live bot, each with its own state.
-- **57 automated tests** using saved real market data cover market matching, LONG/SHORT mapping,
+- **62 automated tests** using saved real market data cover market matching, LONG/SHORT mapping,
   sizing, tick rounding, fills, limits and notifications.
 - A **backfill tool** replays trades the paper bots missed during downtime, so comparisons stay fair.
 
@@ -131,6 +131,9 @@ npm run dashboard        # http://localhost:4321
 Put API keys only in `.env`, which is never committed. Live trading starts only when you set
 `DRY_RUN=false` yourself; start with a small bankroll.
 
+To run it 24/7 on a Linux server (auto-restart, private dashboard, outside dead-man check), see
+[DEPLOY.md](DEPLOY.md).
+
 ### Settings (`.env`)
 
 | Setting | What it does |
@@ -157,6 +160,7 @@ Put API keys only in `.env`, which is never committed. Live trading starts only 
 | `LEAGUES` | Only these leagues (`nba`, `nfl`, ...). Empty = all. |
 | `COPY_EXITS` | Copy the trader's sells. |
 | `NTFY_TOPIC` | Phone alerts topic for the live bot. Empty = off. |
+| `HEALTHCHECK_URL` | Outside dead-man check (e.g. healthchecks.io) the live bot pings every 5 minutes. Empty = off. |
 | `POLL_MS` / `SETTLE_CHECK_MS` | How often to check for trades / finished games. |
 | `DATA_DIR` | Folder for state and logs. Live trading only runs from `data`. |
 

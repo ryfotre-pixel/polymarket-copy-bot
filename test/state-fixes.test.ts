@@ -103,3 +103,15 @@ test('a locked state file never makes save() throw (it retries, then keeps state
     assert.equal(s.openExposureUsd(), 4.5);
   } finally { StateStore.rename = orig; }
 });
+
+test('a settled game pays a full $1 or $0 even when the feed says 0.99 / 0.01', async () => {
+  const { settledValue } = await import('../src/state.ts');
+  assert.equal(settledValue(0.99), 1);
+  assert.equal(settledValue(0.98), 1);
+  assert.equal(settledValue(0.01), 0);
+  assert.equal(settledValue(0.02), 0);
+  assert.equal(settledValue(1), 1);
+  assert.equal(settledValue(0), 0);
+  assert.equal(settledValue(0.5), 0.5);
+  assert.ok(Number.isNaN(settledValue(NaN)));
+});

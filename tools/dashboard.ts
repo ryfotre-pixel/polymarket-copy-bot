@@ -181,7 +181,7 @@ async function watchLive() {
     if (ageMin > 3 && !liveDownAlerted) {
       downTimes.push(hb.at);
       liveDownAlerted = await sendNtfy(cfg.NTFY_SERVER, cfg.NTFY_TOPIC, 'Live bot is NOT running',
-        `No check-in for ${Math.round(ageMin)} minutes (last ${new Date(hb.at).toLocaleString()}). Double-click start-live-bot.bat on the PC to restart it.`,
+        `No check-in for ${Math.round(ageMin)} minutes (last ${new Date(hb.at).toLocaleString()}). ${process.platform === 'win32' ? 'Double-click start-live-bot.bat on the PC to restart it.' : 'On the server run (as root): systemctl restart polybot@start  (log: journalctl -u polybot@start -n 50)'}`,
         { priority: 'urgent', tags: ['rotating_light'] });
     } else if (ageMin <= 1 && liveDownAlerted) {
       liveDownAlerted = false;
@@ -194,16 +194,37 @@ setInterval(watchLive, 60_000);
 // Watchdog: phone alert if the Polymarket account and the bot's own books disagree by more than $3 for 15+ minutes
 // (a bet the bot doesn't know about, a missed result, money moved). Again when they match.
 let mismatchSince = 0, mismatchAlerted = false;
+// Fee rebates Polymarket pays into the account are real money the bot never sees, so they are counted here
+// instead of raising a false alarm. Summed from the account history since the live bot's first bet.
+let rebates = { usd: 0, n: 0, at: 0 };
+async function refreshRebates() {
+  if (!client || Date.now() - rebates.at < 30 * 60_000) return;
+  try {
+    const since = readLog('data').find((r) => r.event === 'buy')?.at ?? '';
+    let usd = 0, n = 0, cursor: string | undefined;
+    for (let i = 0; i < 20; i++) {
+      const r: any = await client.portfolio.activities({ limit: 100, types: ['ACTIVITY_TYPE_TAKER_FEE_REBATE' as any], ...(cursor ? { cursor } : {}) });
+      for (const a of r.activities ?? []) {
+        const c = a.accountBalanceChange;
+        if (c && c.status === 'ACCOUNT_BALANCE_CHANGE_STATUS_COMPLETED' && (c.createTime ?? '') >= since) { usd += Number(c.amount?.value ?? 0); n++; }
+      }
+      if (r.eof || !r.nextCursor) break;
+      cursor = r.nextCursor;
+    }
+    rebates = { usd, n, at: Date.now() };
+  } catch { /* keep the last total */ }
+}
 async function watchBalance() {
   if (!cfg.NTFY_TOPIC || !balance) return;
   try {
+    await refreshRebates();
     const d = build('live');
-    const expected = d.bankroll - d.openExposure, diff = balance.buyingPower - expected;
+    const expected = d.bankroll - d.openExposure + rebates.usd, diff = balance.buyingPower - expected;
     if (Math.abs(diff) > 3) {
       mismatchSince ||= Date.now();
       if (!mismatchAlerted && Date.now() - mismatchSince > 15 * 60_000) {
         mismatchAlerted = await sendNtfy(cfg.NTFY_SERVER, cfg.NTFY_TOPIC, 'Account and bot disagree',
-          `Polymarket buying power is $${balance.buyingPower.toFixed(2)}, but the bot expects about $${expected.toFixed(2)} (bankroll $${d.bankroll.toFixed(2)} minus $${d.openExposure.toFixed(2)} in open bets). Off by $${Math.abs(diff).toFixed(2)}. Check your positions on polymarket.us.`,
+          `Polymarket buying power is $${balance.buyingPower.toFixed(2)}, but the bot expects about $${expected.toFixed(2)} (bankroll $${d.bankroll.toFixed(2)} minus $${d.openExposure.toFixed(2)} in open bets${rebates.usd ? ` plus $${rebates.usd.toFixed(2)} in fee rebates` : ''}). Off by $${Math.abs(diff).toFixed(2)}. Check your positions on polymarket.us.`,
           { priority: 'high', tags: ['warning'] });
       }
     } else {

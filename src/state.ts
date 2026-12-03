@@ -45,6 +45,12 @@ export interface BotState {
   whaleStake?: Record<string, { usd: number; lastAt: number }>;
 }
 
+/**
+ * What one LONG contract actually paid. The market data sometimes reports a settled hockey game as 0.99 / 0.01
+ * (its last price), but the account is paid a full $1 or $0, so snap those to 1 / 0. A real push (0.5) stays.
+ */
+export const settledValue = (px: number) => (!Number.isFinite(px) ? NaN : px >= 0.95 ? 1 : px <= 0.05 ? 0 : px);
+
 const MAX_SEEN = 5000;
 
 export class StateStore {

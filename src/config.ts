@@ -88,6 +88,7 @@ const schema = z
     // Phone notifications (live bot only): subscribe to this topic in the ntfy app. Empty = off.
     NTFY_TOPIC: z.string().optional().transform((v) => (v ?? '').trim()),
     NTFY_SERVER: z.string().optional().transform((v) => (v ?? '').trim() || 'https://ntfy.sh'),
+    HEALTHCHECK_URL: z.string().optional().transform((v) => (v ?? '').trim()),
     POLL_MS: num(2500),
     SETTLE_CHECK_MS: num(60000),
   })

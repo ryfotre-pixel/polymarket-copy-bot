@@ -10,11 +10,14 @@ import { avgSlippage, haltReason, lossRoomCheck } from './limits.ts';
 import { exitQty, scaledForBankroll, sizeOrder, tierOf, tierOrder } from './sizing.ts';
 import type { GuardResult } from './pricing.ts';
 import type { UsSide } from './types.ts';
-import { StateStore } from './state.ts';
+import { settledValue, StateStore } from './state.ts';
 import type { IntlActivity } from './types.ts';
 import { fetchNewTrades, tradeKey } from './watcher.ts';
 import { sameWallet, sizeWords, walletsOf, type WalletCfg } from './wallets.ts';
 
+const RESTART_HINT = process.platform === 'win32'
+  ? 'Double-click start-live-bot.bat to start it again.'
+  : 'On the server it restarts by itself within a minute. If not, run (as root): systemctl restart polybot@start';
 const money = (n: number) => `$${n.toFixed(2)}`;
 const cents = (p: number) => `${(p * 100).toFixed(1)}c`;
 const labelOf = (t: IntlActivity) => `${t.outcome} · ${t.title}`;
@@ -272,7 +275,7 @@ async function checkSettlements(cfg: Config, state: StateStore): Promise<void> {
     } catch {
       continue; // try again next time
     }
-    const px = bbo.settlementPx ? Number(bbo.settlementPx.value) : NaN;
+    const px = settledValue(bbo.settlementPx ? Number(bbo.settlementPx.value) : NaN);
     if (!Number.isFinite(px)) continue;
     const done = state.settle(slug, px);
     if (!done) continue;
@@ -356,16 +359,21 @@ async function main(): Promise<void> {
   let lastPollError = '';
   let pollFailingSince = 0;
   let pollAlerted = false;
-  process.on('SIGINT', () => {
-    if (stopping) process.exit(1);
+  // Ctrl+C on the PC, or a stop/restart from the server's service manager (SIGTERM): finish the current step first.
+  let stopReason = 'Stopped with Ctrl+C.';
+  const onStop = (sig: string) => {
+    if (stopping) { if (sig === 'SIGINT') process.exit(1); return; } // only a second Ctrl+C forces it
     stopping = true;
+    if (sig === 'SIGTERM') stopReason = 'Stopped by the server (stop, restart or update).';
     say('Stopping after the current step... (Ctrl+C again to force)');
-  });
+  };
+  process.on('SIGINT', () => onStop('SIGINT'));
+  process.on('SIGTERM', () => onStop('SIGTERM'));
 
   let lastSettleCheck = 0;
   let settleFailingSince = 0;
   let settleAlerted = false;
-  let lastBeat = 0;
+  let lastBeat = 0, lastPing = 0;
   while (!stopping) {
     if (Date.now() - lastBeat >= 15_000) {
       // Lets the dashboard show whether the bot is running. Harmless if it fails.
@@ -374,6 +382,11 @@ async function main(): Promise<void> {
         mkdirSync(DATA_DIR, { recursive: true });
         writeFileSync(HEARTBEAT_FILE, JSON.stringify({ at: new Date().toISOString(), dryRun: cfg.DRY_RUN, wallet: cfg.TARGET_PROXY_WALLET, wallets: WALLETS.map((w) => ({ name: w.name, address: w.address })), pid: process.pid }));
       } catch { /* ignore */ }
+      // Outside dead-man check (e.g. healthchecks.io): it alerts if these pings stop, even if the whole server dies.
+      if (cfg.HEALTHCHECK_URL && !cfg.DRY_RUN && Date.now() - lastPing >= 5 * 60_000) {
+        lastPing = Date.now();
+        fetch(cfg.HEALTHCHECK_URL, { signal: AbortSignal.timeout(10_000) }).catch(() => { /* next time */ });
+      }
     }
     if (Date.now() - lastSettleCheck >= cfg.SETTLE_CHECK_MS) {
       lastSettleCheck = Date.now();
@@ -449,12 +462,12 @@ async function main(): Promise<void> {
     if (!stopping) await new Promise((r) => setTimeout(r, cfg.POLL_MS));
   }
   state.save();
-  await notify('Live bot stopped', 'Stopped with Ctrl+C. Double-click start-live-bot.bat to start it again.', { tags: ['stop_sign'] });
+  await notify('Live bot stopped', `${stopReason} ${RESTART_HINT}`, { tags: ['stop_sign'] });
   say(`Stopped. State saved to ${STATE_FILE}`);
 }
 
 main().catch(async (e) => {
   console.error(`\n${(e as Error).message}\n`);
-  await notify('Live bot CRASHED', `${(e as Error).message}\nIt is not running. Double-click start-live-bot.bat to restart it.`, { priority: 'urgent', tags: ['rotating_light'] });
+  await notify('Live bot CRASHED', `${(e as Error).message}\nIt is not running. ${RESTART_HINT}`, { priority: 'urgent', tags: ['rotating_light'] });
   process.exit(1);
 });

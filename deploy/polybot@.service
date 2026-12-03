@@ -1,0 +1,31 @@
+# One systemd unit for every part of the bot. The part after "@" is the npm script to run:
+#   polybot@start              the LIVE bot (real money, uses .env)
+#   polybot@dashboard          the dashboard (127.0.0.1:4321 only) plus the phone watchdogs and 10 PM recap
+#   polybot@dry:sized          paper bot
+#   polybot@dry:w9674          paper bot
+#   polybot@dry:w9674-sized    paper bot
+#
+# Install (as root):  cp deploy/polybot@.service /etc/systemd/system/ && systemctl daemon-reload
+# Assumes user "polybot" with the repo at /home/polybot/polymarket-copy-bot. Edit both lines if different.
+
+[Unit]
+Description=Polymarket copy bot (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=polybot
+WorkingDirectory=/home/polybot/polymarket-copy-bot
+Environment=TZ=America/Chicago
+ExecStart=/usr/bin/env npm run %i
+# Stop/restart: send SIGTERM to npm only; it passes it down once, and the bot finishes its current step and
+# saves before exiting. Give it time.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=always
+RestartSec=20
+
+[Install]
+WantedBy=multi-user.target
