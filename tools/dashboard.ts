@@ -61,12 +61,21 @@ function build(srcKey: string) {
     if (!byPos.has(key)) byPos.set(key, []);
     byPos.get(key)!.push(r);
   }
+  // Copied sells (the wallet sold, so we sold): they close all or part of a bet before the game ends.
+  const sells = log.filter((r) => (r.event === 'sell' || r.event === 'dry_sell') && r.fill?.filledQty > 0);
   const bets = [...byPos.values()].map((rs) => {
     const r = rs[0]!, lastR = rs.at(-1)!;
-    const s = settledBySlug.get(r.usSlug);
+    let s = settledBySlug.get(r.usSlug);
+    if (s && s.at < when(r)) s = undefined; // that settlement belonged to an earlier position
     const qty = rs.reduce((a, x) => a + x.fill.filledQty, 0);
     const notional = rs.reduce((a, x) => a + x.fill.filledQty * x.fill.avgPrice, 0);
     const cost = notional + rs.reduce((a, x) => a + (x.fill.feeUsd ?? 0), 0); // fees included
+    const sold = sells.filter((x) => x.usSlug === r.usSlug && x.at >= when(r) && (!s || x.at <= s.at));
+    const soldQty = sold.reduce((a, x) => a + x.fill.filledQty, 0);
+    const soldPnl = sold.reduce((a, x) => a + x.fill.filledQty * x.fill.avgPrice - (x.fill.feeUsd ?? 0), 0) - cost * Math.min(1, soldQty / qty);
+    const closedBySell = !s && soldQty >= qty - 1e-6;
+    const pnl = s ? +(s.pnl + (sold.length ? soldPnl : 0)).toFixed(2) : closedBySell ? +soldPnl.toFixed(2) : null;
+    const endAt = s?.at ?? (closedBySell ? sold.at(-1)!.at : null);
     const slips = rs.filter((x) => +x.whale?.price).map((x) => x.fill.avgPrice - +x.whale.price);
     return {
       at: when(r), usSlug: r.usSlug, side: r.side, qty: +qty.toFixed(4), price: notional / qty, cost: +cost.toFixed(2),
@@ -75,7 +84,7 @@ function build(srcKey: string) {
       // Bets from an extra wallet have their own sizing, so they stay out of the main wallet's tier stats.
       wallet: r.wallet ?? null, walletAddr: String(r.whale?.proxy_wallet ?? '').toLowerCase() || null,
       tier: typeof lastR.tier === 'number' && (!r.wallet || r.wallet === LIVE_WALLETS[0]!.name || srcKey !== 'live') ? lastR.tier : null, topUps: rs.length - 1,
-      status: s ? (s.pnl > 0 ? 'won' : s.pnl < 0 ? 'lost' : 'push') : 'open', pnl: s ? s.pnl : null, settledAt: s?.at ?? null,
+      status: pnl === null ? 'open' : pnl > 0 ? 'won' : pnl < 0 ? 'lost' : 'push', pnl, settledAt: endAt, soldEarly: sold.length > 0,
     };
   });
   // Record per copied wallet (only shown when the live bot copies more than one).
@@ -100,7 +109,26 @@ function build(srcKey: string) {
   // Bankroll over time: start, then one point per settled game.
   let bank = src.start;
   const equity = [{ at: log[0]?.at ?? new Date().toISOString(), bankroll: bank, label: 'start' }];
-  for (const r of log) if (r.event === 'settled') { bank = +(bank + r.pnl).toFixed(2); equity.push({ at: r.at, bankroll: bank, label: r.usSlug }); }
+  // Copied sells count too, at the moment they happen (the bot's own bankroll counts them the same way).
+  const held = new Map<string, { qty: number; cost: number }>();
+  for (const r of log) {
+    if ((r.event === 'buy' || r.event === 'dry_buy') && r.fill?.filledQty > 0) {
+      const h = held.get(r.usSlug) ?? { qty: 0, cost: 0 };
+      h.qty += r.fill.filledQty; h.cost += r.fill.filledQty * r.fill.avgPrice + (r.fill.feeUsd ?? 0);
+      held.set(r.usSlug, h);
+    } else if ((r.event === 'sell' || r.event === 'dry_sell') && r.fill?.filledQty > 0) {
+      const h = held.get(r.usSlug);
+      if (!h || h.qty <= 0) continue;
+      const frac = Math.min(1, r.fill.filledQty / h.qty);
+      const pnl = r.fill.filledQty * r.fill.avgPrice - (r.fill.feeUsd ?? 0) - h.cost * frac;
+      h.qty -= r.fill.filledQty; h.cost *= 1 - frac;
+      if (h.qty <= 1e-6) held.delete(r.usSlug);
+      bank = +(bank + pnl).toFixed(2); equity.push({ at: r.at, bankroll: bank, label: `${r.usSlug} (sold)` });
+    } else if (r.event === 'settled') {
+      held.delete(r.usSlug);
+      bank = +(bank + r.pnl).toFixed(2); equity.push({ at: r.at, bankroll: bank, label: r.usSlug });
+    }
+  }
 
   // Skip reasons, grouped.
   const skips: Record<string, number> = {};
